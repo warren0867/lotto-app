@@ -23,6 +23,29 @@ function fixture(){
  assert.equal(m.fresh[0].rows.map(r=>r.slot).join(''),'ABCDE');assert.equal(m.fresh[3].no,4);
  f.c.ROUNDS[1250].g[1].l[0]=[35,36,37,38,39,40];m=f.model();assert.equal(m.fresh.length,5);assert.equal(m.reuse.length,1);assert.equal(m.fresh[0].g.t,'클로드 고정');
  delete f.c.ROUNDS[1249];assert.equal(f.model().reuse.length,0);assert.equal(f.model().fresh.length,6);
+ // Match last week's physical papers by all five rows, separately from online entries.
+ f=fixture();
+ const past=f.c.ROUNDS[1249].g;
+ past.push({t:'한시 고정',l:lines(5,20),online:false});
+ f.c.ROUNDS[1248]={g:clone(past)};
+ const current=f.c.ROUNDS[1250];
+ current.g=clone(past);
+ current.g[3]={t:'새 묶음',l:lines(5,30),online:false};
+ const guide=()=>{f.a.renderMark();return f.$('paperGuide').innerHTML};
+ const instructions=guide();
+ assert.match(instructions,/지난주 재사용 3번.*한시 고정.*A행 21 22 23 24 25 26/);
+ assert.match(instructions,/지난주 재사용 1~2번 · 2장/);
+ assert.match(instructions,/새 용지 1번.*새 묶음.*A행 31 32 33 34 35 36/);
+ assert.match(instructions,/판매점에 낼 용지 3장.*15000원.*온라인.*5줄 · 5000원/);
+ current.g[3]=clone(past[3]);
+ assert.doesNotMatch(guide(),/빼기|새로 칠하기/);
+ current.g[3].l[4]=[1,2,3,4,5,6];
+ assert.match(guide(),/빼기.*지난주 재사용 3번.*새로 칠하기/);
+ f.c.ROUNDS[1249].skipped=true;
+ assert.doesNotMatch(guide(),/지난주/);
+ current.skipped=true;
+ assert.equal(guide(),'');
+ assert.equal(f.$('paperGuide').hidden,true);
  // Keys discriminate occurrences, purchase channels, and changed content.
  f=fixture();a=f.a;const same=[1,2,3,4,5,6];f.c.ROUNDS[1250].g=[{t:'묶음',online:false,l:[same,same]},{t:'묶음',online:false,l:[same]},{t:'묶음',online:true,l:[same]}];m=f.model();assert.equal(new Set([...m.rows,...m.onlineRows].map(r=>r.key)).size,4);
  const before=JSON.stringify(f.c.F);f.tap({mk:m.rows[0].key});assert.equal(a.MK.get('L1250').size,1);assert.equal(a.MK.get('L1250').has(m.rows[1].key),false);assert.equal(JSON.stringify(f.c.F),before);

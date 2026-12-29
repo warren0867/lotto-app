@@ -223,6 +223,18 @@ summary{cursor:pointer;font-size:14px;font-weight:700}details[open]>summary{marg
 .slip-n{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}.slip-n i{font-style:normal;aspect-ratio:1;display:grid;place-items:center;font-size:11px;color:var(--muted);border-radius:4px;font-variant-numeric:tabular-nums}
 .slip-n i.m{background:var(--fg);color:var(--bg);font-weight:800}.mk-focus .slip-n{margin:12px 0}.mk-focus .slip-n i{font-size:14px}
 .mk-summary{padding:10px 0;font-size:13px;color:var(--muted)}
+.paper-heading{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.paper-heading h2{font-size:17px}
+.paper-action{display:grid;grid-template-columns:76px minmax(0,1fr);gap:9px;align-items:start;font-size:14px;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;word-break:keep-all}
+.paper-action:last-child{padding-bottom:0}
+.paper-action strong{border-radius:7px;text-align:center;font-size:12px;line-height:24px;background:var(--seg)}
+.paper-action.omit strong{background:color-mix(in srgb,var(--red) 11%,var(--card));color:var(--red)}
+.paper-action.replace strong{background:var(--teal-soft)}
+.paper-action span,.paper-action small{display:block;color:var(--muted);font-size:13px}
+.paper-action small{font-variant-numeric:tabular-nums;color:var(--strong)}
+.paper-action details{border:0;padding:0}
+.paper-action details[open]>summary{margin-bottom:8px}
+.paper-action div+div{margin-top:8px}
 body.marking #weekCard,body.marking #lastCard,body.marking .top,body.marking #gameSw,body.marking #buyBox,body.marking #lEditDetails{display:none}
 body.marking .wrap{padding-top:10px}button:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .total{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;padding:14px 4px;border-top:1px solid var(--strong);border-bottom:1px solid var(--line);
@@ -344,6 +356,7 @@ td.neg{color:var(--red)}
   <!-- 로또 · 이번 주 -->
   <section class="view" id="lv-week" hidden>
     <div class="hero" id="weekCard"></div>
+    <section class="card" id="paperGuide" aria-label="이번 주 용지 안내" hidden></section>
     <div class="card last" id="lastCard" hidden></div>
     <div class="card block" id="markBlock">
       <div class="block-head"><h2 id="markTitle"></h2><span class="muted" id="markNote"></span></div>
@@ -482,7 +495,7 @@ td.neg{color:var(--red)}
 </nav>
 <script>
 (()=>{
-const APP_VERSION='202611230100';
+const APP_VERSION='202612290001';
 const OWNER='warren0867',REPO='lotto-data',API=`https://api.github.com/repos/${OWNER}/${REPO}/contents/data/`;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -961,8 +974,57 @@ function markCheck(row,done,label='칠함'){return `<button type="button" class=
 function markPaper(p,view,done,kind){
   return `<div class="paper"><div class="paper-h">${kind==='online'?'온라인':kind==='reuse'?'재사용 용지':'새 용지'} ${p.no} · ${esc(p.g.t)}<span>${p.rows.length}게임 · ${won(p.rows.length*1000)}원</span></div>${kind==='online'?`<div class="p-actions"><button class="ghost" data-copy-group="${p.gi}" data-copy-chunk="${p.ci}">${p.rows.length}줄 묶음 복사</button></div>`:''}${view==='slip'?'<div class="slips">':''}${p.rows.map(row=>view==='slip'?`<div class="slip-g${done.has(row.key)?' is-marked':''}"><div class="slip-h"><b>${row.slot}</b><span>${row.nums.map(p2).join(' ')}</span></div>${markGrid(row.nums)}${markCheck(row,done)}</div>`:`<div class="game mk-row${done.has(row.key)?' is-marked':''}"><span class="k">${row.slot}</span><div class="big">${row.nums.map(n=>`<span>${p2(n)}</span>`).join('')}</div>${kind==='reuse'?'':markCheck(row,done,kind==='online'?'입력함':'칠함')}${kind==='online'?`<button class="ghost" data-copy-row="${esc(row.key)}">번호 복사</button>`:''}</div>`).join('')}${view==='slip'?'</div>':''}${kind==='reuse'?`<button class="ghost" data-force="${p.gi}">이 묶음 새로 칠하기</button>`:''}</div>`;
 }
+function renderPaperGuide(e,model){
+  const card=$('paperGuide');
+  const storeRows=model.rows.length+model.reuse.reduce((count,p)=>count+p.rows.length,0);
+  card.hidden=!!ROUNDS[e]?.skipped||(!storeRows&&!model.onlineRows.length);
+  if(card.hidden){card.innerHTML='';return}
+
+  const previous=ROUNDS[e-1];
+  const compare=previous?.g?.length&&!previous.skipped&&previous.bought!==false;
+  const old=compare?markingModel(e-1,previous.g):{reuse:[],fresh:[]};
+  // Match each physical sheet once, even when two sheets contain the same numbers.
+  const signature=p=>p.rows.map(r=>r.legacy).join('|');
+  const pending=model.reuse.slice();
+  const kept=[],removed=[];
+  for(const paper of [...old.reuse,...old.fresh]){
+    const index=pending.findIndex(p=>signature(p)===signature(paper));
+    if(index<0)removed.push(paper);
+    else{pending.splice(index,1);kept.push(paper)}
+  }
+  const oldLabel=p=>(old.reuse.includes(p)?'재사용':'새 용지')+' '+p.no+'번';
+  const name=p=>esc(p.g.t)+(p.g.l.length>5?' · '+(p.ci+1)+'번째 장':'');
+  const identify=(p,label)=>`<div><b>${label}</b><span>${name(p)}</span><small>A행 ${p.rows[0].nums.map(p2).join(' ')}</small></div>`;
+  const line=(label,body,kind='')=>`<div class="paper-action${kind?' '+kind:''}"><strong>${label}</strong><div>${body}</div></div>`;
+  const price=n=>won(n*1000)+'원';
+  let html=`<div class="paper-heading"><h2>판매점에 낼 용지 ${model.reuse.length+model.fresh.length}장</h2><b>${price(storeRows)}</b></div>`;
+  if(removed.length){
+    html+=line('빼기',removed.map(p=>identify(p,`지난주 ${oldLabel(p)}`)).join(''),'omit');
+  }
+  if(kept.length){
+    const first=kept[0],last=kept.at(-1);
+    const consecutive=kept.every((p,i)=>old.reuse.includes(p)&&p.no===first.no+i);
+    const range=consecutive&&kept.length>1?`재사용 ${first.no}~${last.no}번`:kept.map(oldLabel).join(', ');
+    html+=line('그대로',`<details><summary>지난주 ${range} · ${kept.length}장</summary>${kept.map(p=>identify(p,oldLabel(p))).join('')}</details>`);
+  }
+  if(pending.length){
+    html+=line('재사용',pending.map(p=>identify(p,'보관 용지')).join(''));
+  }
+  if(model.fresh.length){
+    html+=line('새로 칠하기',model.fresh.map(p=>identify(p,`새 용지 ${p.no}번`)).join(''),'replace');
+  }
+  if(model.onlineRows.length){
+    html+=line('온라인',`<b>${model.onlineRows.length}줄 · ${price(model.onlineRows.length)}</b><span>${model.online.map(name).join(', ')}</span>`);
+  }
+  if(card.innerHTML===html)return;
+  const opened=card.querySelector?.('details')?.open;
+  card.innerHTML=html;
+  const details=card.querySelector?.('details');
+  if(opened&&details)details.open=true;
+}
 function renderMark(){
   const e=NEXT,R=ROUNDS[e],G=markGroups(e).g,model=markingModel(e,G),rows=model.rows,allRows=rows.concat(model.onlineRows,model.reuse.flatMap(p=>p.rows)),done=markLedger('L'+e,allRows);
+  renderPaperGuide(e,model);
   $('markTitle').textContent=`${e}회 마킹표`;$('markNote').textContent=`${md(NEXT_DATE)}(토) 추첨`;
   $('markWarn').innerHTML=R?.skipped?'<p class="warn">이 회차는 미구매 예외로 기록돼 있습니다. 아래 체크는 마킹 진행만 표시합니다.</p>':'';
   $('markPapers').querySelectorAll('[data-panel]').forEach(x=>{const k=x.dataset?.panel;if(k){x.open?markPanels.add(k):markPanels.delete(k)}});
